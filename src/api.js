@@ -8,7 +8,6 @@ async function call(method, url, body) {
   return d
 }
 export const api = {
-  config: () => call('GET', '/config'),
   me: () => call('GET', '/auth/me'),
   login: (b) => call('POST', '/auth/login', b),
   register: (b) => call('POST', '/auth/register', b),
@@ -22,13 +21,7 @@ export const api = {
   take: (id, b) => call('POST', `/ideas/${id}/sequels`, b),
   delSequel: (id) => call('DELETE', '/sequels/' + id),
   report: (id) => call('POST', `/ideas/${id}/report`),
-  halls: () => call('GET', '/halls'),
-  nameHall: (ids) => call('POST', '/halls/name', { ids }),
-  pair: () => call('GET', '/pair'),
-  combine: (a, b) => call('POST', '/combine', { a, b }),
-  curate: (id) => call('POST', `/ideas/${id}/curate`),
   adminUsers: (q, offset = 0) => call('GET', `/admin/users?q=${encodeURIComponent(q)}&offset=${offset}`),
   adminAudit: () => call('GET', '/admin/audit'),
   adminSetRole: (id, role) => call('POST', `/admin/users/${id}/role`, { role }),
-  architect: (b) => call('POST', '/architect', b),
 }

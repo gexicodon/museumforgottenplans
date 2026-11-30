@@ -5,12 +5,9 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { clusterLocal, nameHall, combine, localCombo, curatorAgent } from './ai.js'
 import { initializeRoles, adminRouter } from './admin.js'
-import { architectAgent } from './architect-agent.js'
-import { briefSchema } from './architect-mcp.js'
 
-const { PORT = 3001, DB_PATH = 'data/museum-v3.db', ADMIN_USER_IDS = '', ANTHROPIC_API_KEY = '' } = process.env
+const { PORT = 3001, DB_PATH = 'data/museum-v3.db', ADMIN_USER_IDS = '' } = process.env
 const configuredAdminIds = ADMIN_USER_IDS.trim() ? ADMIN_USER_IDS.split(',').map((id) => id.trim()) : []
 if (configuredAdminIds.some((id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) throw new Error('ADMIN_USER_IDS must contain comma-separated positive integer IDs')
 const adminIds = new Set(configuredAdminIds)
@@ -26,8 +23,7 @@ CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, user_id INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS ideas(id INTEGER PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL, cat TEXT NOT NULL, user_id INTEGER, anon INTEGER DEFAULT 1, at INTEGER NOT NULL, hidden INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS likes(idea_id INTEGER, user_id INTEGER, PRIMARY KEY(idea_id, user_id));
 CREATE TABLE IF NOT EXISTS reports(idea_id INTEGER, user_id INTEGER, PRIMARY KEY(idea_id, user_id));
-CREATE TABLE IF NOT EXISTS sequels(id INTEGER PRIMARY KEY, idea_id INTEGER NOT NULL, user_id INTEGER, anon INTEGER DEFAULT 1, text TEXT NOT NULL, at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS cache(k TEXT PRIMARY KEY, v TEXT);`)
+CREATE TABLE IF NOT EXISTS sequels(id INTEGER PRIMARY KEY, idea_id INTEGER NOT NULL, user_id INTEGER, anon INTEGER DEFAULT 1, text TEXT NOT NULL, at INTEGER NOT NULL);`)
 
 initializeRoles(db, adminIds)
 
@@ -54,17 +50,6 @@ const h = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).catch
   if (!e.status) console.error(e)
   res.status(e.status || 500).json({ error: e.status ? e.message : 'Ошибка сервера' })
 })
-const cached = async (key, fn) => {
-  const r = db.prepare('SELECT v FROM cache WHERE k=?').get(key)
-  if (r) return JSON.parse(r.v)
-  const v = await fn()
-  db.prepare('INSERT OR REPLACE INTO cache VALUES(?,?)').run(key, JSON.stringify(v))
-  return v
-}
-const visible = () => db.prepare('SELECT id,title,text,cat FROM ideas WHERE hidden=0').all()
-const byIds = (ids) => ids.map((id) => db.prepare('SELECT id,title,text,cat FROM ideas WHERE hidden=0 AND id=?').get(Number(id))).filter(Boolean)
-const hallKey = (ids) => 'hall:' + [...ids].sort((a, b) => a - b).join(',')
-
 function startSession(req, res, uid) {
   const t = crypto.randomBytes(32).toString('hex')
   db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(sha(t), uid, Date.now() + 30 * DAY)
@@ -101,9 +86,6 @@ app.use((req, _res, next) => {
 const lim = (n, msg) => rateLimit({ windowMs: 3_600_000, limit: n, message: { error: msg } })
 const authLimit = lim(30, 'Слишком много попыток входа. Попробуйте через час.')
 const writeLimit = lim(30, 'Слишком много действий. Попробуйте позже.')
-const aiLimit = lim(30, 'Лимит запросов к ИИ исчерпан. Попробуйте позже.')
-
-app.get('/api/config', (_q, res) => res.json({ ai: !!ANTHROPIC_API_KEY, cats: CATS }))
 
 // ---- аккаунты
 app.get('/api/auth/me', (req, res) => res.json({ user: req.user && { id: req.user.id, name: req.user.name, role: req.user.role, admin: req.user.admin } }))
@@ -202,67 +184,7 @@ app.post('/api/ideas/:id/report', h((req, res) => {
   res.json({ ok: true })
 }))
 
-// ---- ИИ
-app.get('/api/halls', h((_q, res) => {
-  res.json(clusterLocal(visible()).map((g) => {
-    const ids = g.map((i) => i.id), r = db.prepare('SELECT v FROM cache WHERE k=?').get(hallKey(ids))
-    return { ids, ideas: g.map(({ id, title }) => ({ id, title })), ai: r ? JSON.parse(r.v) : null }
-  }))
-}))
-app.post('/api/halls/name', aiLimit, h(async (req, res) => {
-  need(req)
-  if (!ANTHROPIC_API_KEY) throw bad('ИИ не подключён на сервере', 503)
-  const g = byIds((req.body.ids || []).slice(0, 8))
-  if (g.length < 2) throw bad('Нужно минимум две идеи')
-  try { res.json(await cached(hallKey(g.map((i) => i.id)), () => nameHall(g))) } catch (e) { console.error(e); throw bad('ИИ сейчас недоступен', 502) }
-}))
-app.get('/api/pair', h((_q, res) => {
-  const all = visible(), pairs = []
-  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (all[i].cat !== all[j].cat) pairs.push([all[i], all[j]])
-  if (!pairs.length) throw bad('Нужны идеи из разных разделов', 404)
-  const [a, b] = pairs[Math.floor(Math.random() * pairs.length)]
-  res.json({ a, b })
-}))
-app.post('/api/combine', aiLimit, h(async (req, res) => {
-  need(req)
-  const [a, b] = byIds([req.body.a, req.body.b])
-  if (!a || !b) throw bad('Идеи не найдены', 404)
-  if (!ANTHROPIC_API_KEY) return res.json({ ...localCombo(a, b), ai: false })
-  try { res.json({ ...(await cached('mix:' + [a.id, b.id].sort((x, y) => x - y).join(','), () => combine(a, b))), ai: true }) }
-  catch (e) { console.error(e); res.json({ ...localCombo(a, b), ai: false }) }
-}))
-
-// ---- Агент-куратор
-app.post('/api/architect', aiLimit, h(async (req, res) => {
-  if (!req.user) throw bad('Войдите в аккаунт', 401)
-  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
-  if (body.mode === 'llm') throw bad('Project Architect работает только в локальном режиме')
-  const { ideaId, mode: legacyMode, externalConsent: _ignoredConsent, ...input } = body
-  if (legacyMode !== undefined && legacyMode !== 'local') throw bad('Project Architect работает только в локальном режиме')
-  if (!Number.isSafeInteger(ideaId) || ideaId < 1) throw bad('Выберите идею')
-  const idea = byIds([ideaId])[0]
-  if (!idea) throw bad('Идея не найдена', 404)
-  const parsed = briefSchema.safeParse({ ...input, idea: { title: idea.title, text: idea.text, category: idea.cat } })
-  if (!parsed.success) throw bad('Проверьте навыки, часы в неделю, бюджет и желаемый результат')
-  try { res.json(await architectAgent(parsed.data)) }
-  catch (e) { console.error('Project Architect:', e.message); throw bad('Не удалось построить план. Попробуйте позже.', 503) }
-}))
-
-app.post('/api/ideas/:id/curate', aiLimit, h(async (req, res) => {
-  need(req)
-  if (!ANTHROPIC_API_KEY) throw bad('ИИ не подключён на сервере', 503)
-  const id = Number(req.params.id)
-  const idea = byIds([id])[0]
-  if (!idea) throw bad('Идея не найдена', 404)
-  const all = visible()
-  const seq = db.prepare('SELECT text FROM sequels WHERE idea_id=?').all(id)
-  try {
-    res.json(await cached('curate:' + id, () => curatorAgent(idea, all, seq)))
-  } catch (e) {
-    console.error(e)
-    throw bad('Агент-куратор сейчас недоступен', 502)
-  }
-}))
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Не найдено' }))
 
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist')
 if (fs.existsSync(dist)) {

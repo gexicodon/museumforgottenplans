@@ -17,14 +17,14 @@ async function start(dbPath) {
   const port = socket.address().port
   await new Promise((resolve) => socket.close(resolve))
   const child = spawn(process.execPath, [serverFile], {
-    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), DB_PATH: dbPath, ADMIN_USER_IDS: '', ANTHROPIC_API_KEY: '' },
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), DB_PATH: dbPath, ADMIN_USER_IDS: '' },
     stdio: 'ignore',
   })
   const base = `http://127.0.0.1:${port}`
   for (let i = 0; i < 100; i++) {
     if (child.exitCode !== null) throw new Error(`Test server exited: ${child.exitCode}`)
     try {
-      if ((await fetch(base + '/api/config')).ok) return { child, base }
+      if ((await fetch(base + '/api/auth/me')).ok) return { child, base }
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, 50))
   }

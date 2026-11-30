@@ -1,6 +1,5 @@
 .git
 .vscode
-.mcp.json
 node_modules
 dist
 data

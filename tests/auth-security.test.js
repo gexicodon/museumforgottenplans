@@ -19,11 +19,11 @@ async function freePort() {
 }
 async function start(dbPath, adminIds = '') {
   const port = await freePort()
-  const child = spawn(process.execPath, [serverFile], { env: { ...process.env, NODE_ENV: 'production', PORT: String(port), DB_PATH: dbPath, ADMIN_EMAIL: 'admin@example.test', ADMIN_USER_IDS: adminIds, ANTHROPIC_API_KEY: '' }, stdio: 'ignore' })
+  const child = spawn(process.execPath, [serverFile], { env: { ...process.env, NODE_ENV: 'production', PORT: String(port), DB_PATH: dbPath, ADMIN_EMAIL: 'admin@example.test', ADMIN_USER_IDS: adminIds }, stdio: 'ignore' })
   const base = `http://127.0.0.1:${port}`
   for (let i = 0; i < 100; i++) {
     if (child.exitCode !== null) throw new Error(`Test server exited: ${child.exitCode}`)
-    try { if ((await fetch(base + '/api/config')).ok) return { child, base } } catch {}
+    try { if ((await fetch(base + '/api/auth/me')).ok) return { child, base } } catch {}
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   child.kill()
@@ -42,7 +42,7 @@ async function request(base, method, url, body, cookie) {
   return { status: response.status, data: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] }
 }
 
-test('authorization and moderator privileges use isolated database', async () => {
+test('authorization, removed legacy routes and moderator privileges use isolated database', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'museum-auth-test-'))
   const dbPath = path.join(dir, 'test.db')
   let instance
@@ -53,12 +53,24 @@ test('authorization and moderator privileges use isolated database', async () =>
     const routes = [
       ['GET', '/api/profile'], ['POST', '/api/ideas', {}], ['DELETE', '/api/ideas/1'],
       ['POST', '/api/ideas/1/like'], ['POST', '/api/ideas/1/sequels'], ['DELETE', '/api/sequels/1'],
-      ['POST', '/api/ideas/1/report'], ['POST', '/api/halls/name'], ['POST', '/api/combine'],
-      ['POST', '/api/ideas/1/curate'], ['POST', '/api/architect'],
+      ['POST', '/api/ideas/1/report'],
     ]
     for (const [method, url, body] of routes) {
       const response = await request(base, method, url, body)
       assert.equal(response.status, 401, `${method} ${url}`)
+    }
+    for (const [method, url, body] of [
+      ['GET', '/api/config', null],
+      ['GET', '/api/halls', null],
+      ['POST', '/api/halls/name', { ids: [1, 2] }],
+      ['GET', '/api/pair', null],
+      ['POST', '/api/combine', { a: 1, b: 2 }],
+      ['POST', '/api/architect', {}],
+      ['POST', '/api/ideas/1/curate', {}],
+    ]) {
+      const response = await request(base, method, url, body)
+      assert.equal(response.status, 404, `${method} ${url}`)
+      assert.equal(typeof response.data.error, 'string', `${method} ${url} must return JSON`)
     }
     assert.deepEqual((await request(base, 'GET', '/api/ideas')).data, before, 'anonymous requests must not change ideas, likes or sequels')
     const admin = await request(base, 'POST', '/api/auth/register', { name: 'Admin Candidate', email: 'admin@example.test', password: 'password123' })
@@ -91,12 +103,9 @@ test('authorization and moderator privileges use isolated database', async () =>
     const otherProfile = await request(base, 'GET', '/api/profile', null, other.cookie)
     assert.equal(otherProfile.status, 200)
     assert.equal(otherProfile.data.ideas.some((item) => item.id === id), false)
-    assert.equal((await request(base, 'POST', '/api/combine', { a: 1, b: 2 }, login.cookie)).status, 200)
-    assert.equal((await request(base, 'POST', '/api/halls/name', { ids: [1, 2] }, login.cookie)).status, 503)
-    assert.equal((await request(base, 'POST', '/api/ideas/1/curate', {}, login.cookie)).status, 503)
     await stop(instance.child); instance = null
     for (const badIds of ['999999', '1,not-an-id', '-1']) {
-      const invalid = spawn(process.execPath, [serverFile], { env: { ...process.env, NODE_ENV: 'production', PORT: String(await freePort()), DB_PATH: dbPath, ADMIN_USER_IDS: badIds, ANTHROPIC_API_KEY: '' }, stdio: 'ignore' })
+      const invalid = spawn(process.execPath, [serverFile], { env: { ...process.env, NODE_ENV: 'production', PORT: String(await freePort()), DB_PATH: dbPath, ADMIN_USER_IDS: badIds }, stdio: 'ignore' })
       assert.notEqual((await once(invalid, 'exit'))[0], 0, `invalid moderator setting ${badIds} must prevent startup`)
     }
     instance = await start(dbPath, String(admin.data.user.id)); base = instance.base

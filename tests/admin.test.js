@@ -17,11 +17,11 @@ async function start(dbPath, ids = '') {
   await once(socket, 'listening')
   const port = socket.address().port
   await new Promise((resolve) => socket.close(resolve))
-  const child = spawn(process.execPath, [serverFile], { env: { ...process.env, PORT: String(port), DB_PATH: dbPath, ADMIN_USER_IDS: ids, ANTHROPIC_API_KEY: '', NODE_ENV: 'production' }, stdio: ['ignore', 'ignore', 'inherit'] })
+  const child = spawn(process.execPath, [serverFile], { env: { ...process.env, PORT: String(port), DB_PATH: dbPath, ADMIN_USER_IDS: ids, NODE_ENV: 'production' }, stdio: ['ignore', 'ignore', 'inherit'] })
   const base = `http://127.0.0.1:${port}`
   for (let i = 0; i < 100; i++) {
     if (child.exitCode !== null) throw new Error('Server failed to start')
-    try { if ((await fetch(base + '/api/config')).ok) return { child, base } } catch {}
+    try { if ((await fetch(base + '/api/auth/me')).ok) return { child, base } } catch {}
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   child.kill(); throw new Error('Server startup timed out')

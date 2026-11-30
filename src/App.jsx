@@ -4,10 +4,8 @@ import { api } from './api.js'
 import { AppCtx, ErrorState, useReveal } from './components.jsx'
 import Home from './pages/Home.jsx'
 import { Exhibition, IdeaPage, Submit } from './pages/Ideas.jsx'
-import { Halls, Mix } from './pages/Ai.jsx'
 import { Auth, Profile } from './pages/Account.jsx'
 import Admin from './pages/Admin.jsx'
-import Architect from './pages/Architect.jsx'
 
 export default function App() {
   const [user, setUser] = useState(undefined)
@@ -69,10 +67,7 @@ export default function App() {
           <div id="site-menu" className={'site-menu' + (menuOpen ? ' is-open' : '')} onClick={(e) => { if (e.target.closest('a')) setMenuOpen(false) }}>
           <nav aria-label="Основная навигация">
             <NavLink to="/exhibition">Экспозиция</NavLink>
-            <NavLink to="/halls">Залы</NavLink>
-            <NavLink to="/mix">Сочетания</NavLink>
             {user?.admin && <NavLink to="/admin">Админка</NavLink>}
-            <NavLink to="/architect">Архитектор</NavLink>
           </nav>
           <div className="acc">
             {user ? (
@@ -98,14 +93,11 @@ export default function App() {
           <Route path="/exhibition" element={<Exhibition />} />
           <Route path="/idea/:id" element={<IdeaPage />} />
           <Route path="/submit" element={<Submit />} />
-          <Route path="/halls" element={<Halls />} />
-          <Route path="/mix" element={<Mix />} />
-          <Route path="/architect" element={<Architect />} />
           <Route path="/login" element={<Auth mode="login" />} />
           <Route path="/register" element={<Auth mode="register" />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/admin" element={<Admin />} />
-          <Route path="*" element={<div className="page"><h1 className="h">Такого зала нет</h1><Link className="btn" to="/">В начало</Link></div>} />
+          <Route path="*" element={<div className="page"><h1 className="h">Страница не найдена</h1><Link className="btn" to="/">В начало</Link></div>} />
         </Routes>
         </div>
       </main>
