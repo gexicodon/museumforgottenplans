@@ -191,8 +191,14 @@ app.delete('/api/sequels/:id', h((req, res) => {
 }))
 app.post('/api/ideas/:id/report', h((req, res) => {
   const u = need(req), id = Number(req.params.id)
-  db.prepare('INSERT OR IGNORE INTO reports VALUES(?,?)').run(id, u.id)
-  if (db.prepare('SELECT COUNT(*) n FROM reports WHERE idea_id=?').get(id).n >= 3) db.prepare('UPDATE ideas SET hidden=1 WHERE id=?').run(id)
+  if (!Number.isSafeInteger(id) || id < 1) throw bad('Идея не найдена', 404)
+  db.transaction(() => {
+    if (!db.prepare('SELECT 1 FROM ideas WHERE id=? AND hidden=0').get(id)) throw bad('Идея не найдена', 404)
+    db.prepare('INSERT OR IGNORE INTO reports VALUES(?,?)').run(id, u.id)
+    if (db.prepare('SELECT COUNT(*) n FROM reports WHERE idea_id=?').get(id).n >= 3) {
+      db.prepare('UPDATE ideas SET hidden=1 WHERE id=?').run(id)
+    }
+  })()
   res.json({ ok: true })
 }))
 
@@ -229,11 +235,14 @@ app.post('/api/combine', aiLimit, h(async (req, res) => {
 // ---- Агент-куратор
 app.post('/api/architect', aiLimit, h(async (req, res) => {
   if (!req.user) throw bad('Войдите в аккаунт', 401)
-  const { ideaId, ...input } = req.body || {}
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
+  if (body.mode === 'llm') throw bad('Project Architect работает только в локальном режиме')
+  const { ideaId, mode: legacyMode, externalConsent: _ignoredConsent, ...input } = body
+  if (legacyMode !== undefined && legacyMode !== 'local') throw bad('Project Architect работает только в локальном режиме')
   if (!Number.isSafeInteger(ideaId) || ideaId < 1) throw bad('Выберите идею')
   const idea = byIds([ideaId])[0]
   if (!idea) throw bad('Идея не найдена', 404)
-  const parsed = briefSchema.safeParse({ ...input, idea: { title: idea.title, text: idea.text } })
+  const parsed = briefSchema.safeParse({ ...input, idea: { title: idea.title, text: idea.text, category: idea.cat } })
   if (!parsed.success) throw bad('Проверьте навыки, часы в неделю, бюджет и желаемый результат')
   try { res.json(await architectAgent(parsed.data)) }
   catch (e) { console.error('Project Architect:', e.message); throw bad('Не удалось построить план. Попробуйте позже.', 503) }

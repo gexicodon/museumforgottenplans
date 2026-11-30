@@ -7,11 +7,59 @@ export const useApp = () => useContext(AppCtx)
 export const fmt = (t) => new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
 
 export function useIdeas() {
-  const { user, toast } = useApp()
+  const { user } = useApp()
   const [ideas, setIdeas] = useState(null)
-  const reload = useCallback(() => api.ideas().then(setIdeas).catch((e) => toast(e.message)), [toast])
-  useEffect(() => { reload() }, [reload, user])
-  return [ideas, reload]
+  const [error, setError] = useState('')
+  const requestId = useRef(0)
+  const reload = useCallback(async () => {
+    const request = ++requestId.current
+    setError('')
+    try {
+      const result = await api.ideas()
+      if (request === requestId.current) setIdeas(result)
+      return result
+    } catch (e) {
+      if (request === requestId.current) {
+        setIdeas(null)
+        setError(e.message)
+      }
+      return null
+    }
+  }, [])
+  useEffect(() => {
+    reload()
+    return () => { requestId.current++ }
+  }, [reload, user])
+  return [ideas, reload, error]
+}
+
+export function LoadingState({ text = 'Загружаю…' }) {
+  return (
+    <div className="state loading-state" role="status" aria-live="polite">
+      <span className="loading-mark" aria-hidden="true" />
+      <p>{text}</p>
+    </div>
+  )
+}
+
+export function ErrorState({ title = 'Не удалось загрузить', message, onRetry }) {
+  return (
+    <div className="state error-state" role="alert">
+      <h2>{title}</h2>
+      {message && <p>{message}</p>}
+      {onRetry && <button type="button" className="btn alt sm" onClick={onRetry}>Повторить</button>}
+    </div>
+  )
+}
+
+export function EmptyState({ title, children, action }) {
+  return (
+    <div className="state empty-state">
+      <h2>{title}</h2>
+      {children && <p>{children}</p>}
+      {action}
+    </div>
+  )
 }
 
 export function useLike(idea, reload) {

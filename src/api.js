@@ -4,7 +4,7 @@ async function call(method, url, body) {
   if (method !== 'GET') { init.headers = { 'content-type': 'application/json' }; init.body = JSON.stringify(body || {}) }
   const r = await fetch('/api' + url, init)
   const d = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(d.error || 'Ошибка ' + r.status)
+  if (!r.ok) throw Object.assign(new Error(d.error || 'Ошибка ' + r.status), { status: r.status })
   return d
 }
 export const api = {

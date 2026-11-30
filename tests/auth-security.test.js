@@ -76,9 +76,15 @@ test('authorization and moderator privileges use isolated database', async () =>
     const id = idea.data.id
     assert.equal((await request(base, 'POST', `/api/ideas/${id}/like`, {}, login.cookie)).status, 200)
     assert.equal((await request(base, 'POST', `/api/ideas/${id}/report`, {}, other.cookie)).status, 200)
+    assert.equal((await request(base, 'POST', '/api/ideas/999999/report', {}, other.cookie)).status, 404)
+    assert.equal((await request(base, 'POST', `/api/ideas/${id}/report`, {}, other.cookie)).status, 200, 'duplicate reports from one account are idempotent')
     assert.equal((await request(base, 'POST', `/api/ideas/${id}/sequels`, { text: 'This is a test sequel.', anon: true }, login.cookie)).status, 201)
     const ideaView = await request(base, 'GET', `/api/ideas/${id}`)
     const sequelId = ideaView.data.sequels[0].id
+    assert.equal((await request(base, 'POST', `/api/ideas/${id}/report`, {}, login.cookie)).status, 200)
+    assert.equal((await request(base, 'POST', `/api/ideas/${id}/report`, {}, admin.cookie)).status, 200)
+    assert.equal((await request(base, 'GET', `/api/ideas/${id}`)).status, 404, 'three distinct accounts hide the idea')
+    assert.equal((await request(base, 'POST', `/api/ideas/${id}/report`, {}, other.cookie)).status, 404, 'hidden ideas cannot receive further reports')
     assert.equal((await request(base, 'DELETE', `/api/ideas/${id}`, {}, other.cookie)).status, 403)
     assert.equal((await request(base, 'DELETE', `/api/sequels/${sequelId}`, {}, other.cookie)).status, 403)
     assert.equal((await request(base, 'DELETE', `/api/ideas/${id}`, {}, admin.cookie)).status, 403)

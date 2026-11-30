@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, CATS } from '../api.js'
-import { fmt, IdeaCard, useApp, useIdeas, useLike } from '../components.jsx'
+import { EmptyState, ErrorState, fmt, IdeaCard, LoadingState, useApp, useIdeas, useLike } from '../components.jsx'
 
 export function Exhibition() {
-  const [ideas, reload] = useIdeas()
-  const [sp] = useSearchParams()
+  const [ideas, reload, ideasError] = useIdeas()
+  const [sp, setSp] = useSearchParams()
   const [cat, setCat] = useState(CATS.includes(sp.get('cat')) ? sp.get('cat') : 'Все')
   const [q, setQ] = useState('')
   const [sort, setSort] = useState('new')
+  useEffect(() => {
+    setCat(CATS.includes(sp.get('cat')) ? sp.get('cat') : 'Все')
+  }, [sp])
   const shown = useMemo(() => {
     let r = (ideas || []).filter((i) => (cat === 'Все' || i.cat === cat) && (i.title + i.text).toLowerCase().includes(q.toLowerCase()))
     if (sort === 'likes') r = [...r].sort((a, b) => b.likes - a.likes)
@@ -28,9 +31,18 @@ export function Exhibition() {
           <option value="done">Нашли продолжение</option>
         </select>
       </div>
-      <div className="chips">{['Все', ...CATS].map((c) => <button key={c} className={cat === c ? 'on' : ''} onClick={() => setCat(c)}>{c}</button>)}</div>
-      {!ideas ? <p>Загружаю…</p> : <div className="grid">{shown.map((i) => <IdeaCard key={i.id} idea={i} reload={reload} />)}</div>}
-      {ideas && !shown.length && <p>Ничего не найдено. Сбросьте фильтры или <Link to="/submit">сдайте свою идею</Link>.</p>}
+      <div className="chips" aria-label="Фильтр по разделам">{['Все', ...CATS].map((c) => <button key={c} type="button" aria-pressed={cat === c} className={cat === c ? 'on' : ''} onClick={() => { setCat(c); setSp(c === 'Все' ? {} : { cat: c }) }}>{c}</button>)}</div>
+      {ideasError && <ErrorState message={ideasError} onRetry={reload} />}
+      {!ideas && !ideasError && <LoadingState text="Расставляем экспонаты…" />}
+      {ideas && <div className="grid">{shown.map((i) => <IdeaCard key={i.id} idea={i} reload={reload} />)}</div>}
+      {ideas && !shown.length && (
+        <EmptyState
+          title="Ничего не найдено"
+          action={<Link className="btn alt sm" to="/submit">Сдать свою идею</Link>}
+        >
+          Сбросьте фильтры или поиск и попробуйте снова.
+        </EmptyState>
+      )}
     </div>
   )
 }
@@ -41,19 +53,30 @@ export function IdeaPage() {
   const nav = useNavigate()
   const [idea, setIdea] = useState(null)
   const [missing, setMissing] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [text, setText] = useState('')
   const [anon, setAnon] = useState(true)
   const [curator, setCurator] = useState(null)
   const [curating, setCurating] = useState(false)
-  const reload = () => api.idea(id).then(setIdea).catch(() => setMissing(true))
+  const reload = () => {
+    setLoadError('')
+    return api.idea(id).then((result) => { setIdea(result); setMissing(false) }).catch((e) => {
+      setIdea(null)
+      if (e.status === 404) setMissing(true)
+      else setLoadError(e.message)
+    })
+  }
   useEffect(() => { reload() }, [id, user]) // eslint-disable-line
   const like = useLike(idea || { id }, reload)
   const run = (fn, after) => async () => { try { await fn(); after ? after() : await reload() } catch (e) { toast(e.message) } }
   if (missing) return <div className="page"><h1 className="h">Эту идею не нашли</h1><p>Возможно, её удалили или скрыли.</p><Link className="btn" to="/exhibition">К экспозиции</Link></div>
-  if (!idea) return <div className="page"><p>Загружаю…</p></div>
+  if (loadError) return <div className="page narrow"><ErrorState title="Экспонат не загрузился" message={loadError} onRetry={reload} /></div>
+  if (!idea) return <div className="page narrow"><LoadingState text="Открываем экспонат…" /></div>
   const submit = async (e) => {
     e.preventDefault()
-    try { await api.take(idea.id, { text, anon }); setText(''); await reload() } catch (er) { toast(er.message) }
+    setSubmitting(true)
+    try { await api.take(idea.id, { text, anon }); setText(''); await reload() } catch (er) { toast(er.message) } finally { setSubmitting(false) }
   }
   const done = idea.sequels.length > 0
   const askCurator = async () => {
@@ -124,9 +147,12 @@ export function IdeaPage() {
       {user ? (
         <form className="form" onSubmit={submit}>
           <h3>Забрать идею и показать результат</h3>
-          <textarea rows={4} maxLength={1500} placeholder="Что вы сделали или собираетесь сделать?" value={text} onChange={(e) => setText(e.target.value)} />
+          <label>Что получилось или что вы собираетесь сделать
+            <textarea rows={4} maxLength={1500} placeholder="Опишите конкретный шаг, реализацию или результат" value={text} onChange={(e) => setText(e.target.value)} aria-describedby="sequel-counter" />
+          </label>
+          <p id="sequel-counter" className="muted field-counter">{text.length}/1500</p>
           <label className="check"><input type="checkbox" checked={anon} onChange={(e) => setAnon(e.target.checked)} /> Не показывать моё имя</label>
-          <button className="btn" disabled={text.trim().length < 10}>Показать результат</button>
+          <button className="btn" disabled={text.trim().length < 10 || submitting}>{submitting ? 'Добавляю…' : 'Показать результат'}</button>
         </form>
       ) : <p><Link to="/login" state={{ from: '/idea/' + idea.id }}>Войдите</Link>, чтобы забрать идею.</p>}
       <div className="manage">
@@ -143,8 +169,9 @@ export function Submit() {
   const nav = useNavigate()
   const [f, setF] = useState({ title: '', text: '', cat: CATS[0], anon: true })
   const [busy, setBusy] = useState(false)
+  const [textTouched, setTextTouched] = useState(false)
   if (!user) return <Navigate to="/login" state={{ from: '/submit' }} replace />
-  const ok = f.title.trim() && f.text.trim().length >= 20
+  const ok = f.title.trim().length > 0 && f.text.trim().length >= 20
   const send = async (e) => {
     e.preventDefault(); setBusy(true)
     try { const { id } = await api.add(f); nav('/idea/' + id) } catch (er) { toast(er.message); setBusy(false) }
@@ -153,10 +180,13 @@ export function Submit() {
     <div className="page narrow">
       <h1 className="h">Сдать идею на хранение</h1>
       <form className="form" onSubmit={send}>
-        <label>Название<input value={f.title} maxLength={70} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
+        <label>Название<input required value={f.title} maxLength={70} onChange={(e) => setF({ ...f, title: e.target.value })} aria-describedby="title-counter" /></label>
+        <p id="title-counter" className="muted field-counter">{f.title.length}/70</p>
         <label>Что это было и почему не вышло
-          <textarea rows={7} maxLength={1500} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} />
+          <textarea rows={7} maxLength={1500} value={f.text} onBlur={() => setTextTouched(true)} onChange={(e) => setF({ ...f, text: e.target.value })} aria-describedby={textTouched && f.text.trim().length < 20 ? 'idea-counter idea-error' : 'idea-counter'} aria-invalid={textTouched && f.text.trim().length < 20} />
         </label>
+        <p id="idea-counter" className="muted field-counter">{f.text.length}/1500 · минимум 20 символов</p>
+        {textTouched && f.text.trim().length < 20 && <p id="idea-error" className="field-error" role="alert">Опишите идею чуть подробнее — минимум 20 символов.</p>}
         <label>Раздел<select value={f.cat} onChange={(e) => setF({ ...f, cat: e.target.value })}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
         <label className="check"><input type="checkbox" checked={f.anon} onChange={(e) => setF({ ...f, anon: e.target.checked })} /> Опубликовать анонимно</label>
         <button className="btn big" disabled={!ok || busy}>{busy ? 'Отправляю…' : 'Передать в музей'}</button>

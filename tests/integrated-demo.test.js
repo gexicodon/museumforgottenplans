@@ -48,7 +48,27 @@ test('integrated demo: bootstrap, roles, idea, local Architect and MCP history',
     assert.equal(idea.status, 201)
     const plan = await request(base, 'POST', '/api/architect', { ideaId: idea.data.id, skills: 'Python', hoursPerWeek: 5, budget: 0, outcome: 'Prototype' }, member.cookie)
     assert.equal(plan.status, 200); assert.equal(plan.data.mode, 'local'); assert.equal(plan.data.toolHistory.length, 5)
+    assert.ok(plan.data.toolHistory.every((entry) => entry.source === 'local' && entry.status === 'success'))
     assert.ok(plan.data.mvp.firstAction); assert.ok(plan.data.toolHistory.every((entry) => entry.status === 'success'))
+    const legacyMode = await request(base, 'POST', '/api/architect', {
+      ideaId: idea.data.id,
+      mode: 'llm',
+      externalConsent: true,
+      skills: 'Python',
+      hoursPerWeek: 5,
+      budget: 0,
+      outcome: 'Prototype',
+    }, member.cookie)
+    assert.equal(legacyMode.status, 400)
+    assert.equal(typeof legacyMode.data.error, 'string')
+    const invalidInput = await request(base, 'POST', '/api/architect', {
+      ideaId: idea.data.id,
+      skills: 'Python',
+      hoursPerWeek: 0,
+      budget: 0,
+      outcome: 'Prototype',
+    }, member.cookie)
+    assert.equal(invalidInput.status, 400)
   } finally {
     if (app) await stop(app.child)
     if (path.dirname(dir) === path.resolve(os.tmpdir()) && path.basename(dir).startsWith('museum-integrated-test-')) await rm(dir, { recursive: true, force: true })

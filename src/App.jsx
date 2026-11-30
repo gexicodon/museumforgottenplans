@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from './api.js'
-import { AppCtx, useReveal } from './components.jsx'
+import { AppCtx, ErrorState, useReveal } from './components.jsx'
 import Home from './pages/Home.jsx'
 import { Exhibition, IdeaPage, Submit } from './pages/Ideas.jsx'
 import { Halls, Mix } from './pages/Ai.jsx'
@@ -11,16 +11,32 @@ import Architect from './pages/Architect.jsx'
 
 export default function App() {
   const [user, setUser] = useState(undefined)
+  const [authError, setAuthError] = useState('')
   const [msg, setMsg] = useState('')
+  const [loggingOut, setLoggingOut] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuButton = useRef(null)
+  const mainContent = useRef(null)
   const timer = useRef()
   const { pathname } = useLocation()
+  const previousPathname = useRef(pathname)
   const [gate, setGate] = useState(() => { try { return !sessionStorage.getItem('opened') && !matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false } })
   useReveal()
   const toast = useCallback((m) => { setMsg(m); clearTimeout(timer.current); timer.current = setTimeout(() => setMsg(''), 5000) }, [])
-  useEffect(() => { api.me().then((r) => setUser(r.user)).catch(() => setUser(null)) }, [])
-  useEffect(() => { window.scrollTo(0, 0); setMenuOpen(false) }, [pathname])
+  const loadUser = useCallback(async () => {
+    setAuthError('')
+    try { const r = await api.me(); setUser(r.user) }
+    catch (e) { setUser(null); setAuthError(e.message) }
+  }, [])
+  useEffect(() => { loadUser() }, [loadUser])
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    setMenuOpen(false)
+    if (previousPathname.current !== pathname) {
+      previousPathname.current = pathname
+      mainContent.current?.focus({ preventScroll: true })
+    }
+  }, [pathname])
   useEffect(() => {
     if (!menuOpen) return
     const onKeyDown = (e) => { if (e.key === 'Escape') { setMenuOpen(false); menuButton.current?.focus() } }
@@ -28,10 +44,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [menuOpen])
   if (user === undefined) return null
-  const logout = async () => { await api.logout(); setUser(null) }
+  const logout = async () => {
+    setLoggingOut(true)
+    try { await api.logout(); setUser(null) }
+    catch (e) { toast(e.message) }
+    finally { setLoggingOut(false) }
+  }
 
   return (
     <AppCtx.Provider value={{ user, setUser, toast }}>
+      <a className="skip-link" href="#main-content">Перейти к содержимому</a>
       {gate && (
         <div className="gate" aria-hidden="true" onAnimationEnd={(e) => { if (e.target === e.currentTarget) { try { sessionStorage.setItem('opened', '1') } catch {} setGate(false) } }}>
           <i className="l" /><i className="r" />
@@ -56,7 +78,7 @@ export default function App() {
             {user ? (
               <>
                 <Link className="btn alt sm" to="/profile">{user.name}</Link>
-                <button className="btn ghostbtn sm" onClick={() => { setMenuOpen(false); logout() }}>Выйти</button>
+                <button className="btn ghostbtn sm" disabled={loggingOut} onClick={() => { setMenuOpen(false); logout() }}>{loggingOut ? 'Выходим…' : 'Выйти'}</button>
               </>
             ) : (
               <>
@@ -68,7 +90,8 @@ export default function App() {
           </div>
         </div>
       </header>
-      <main className="wrap">
+      <main ref={mainContent} className="wrap" id="main-content" tabIndex="-1">
+        {authError && <ErrorState title="Не удалось проверить вход" message={authError} onRetry={loadUser} />}
         <div key={pathname} className="route">
         <Routes>
           <Route path="/" element={<Home />} />

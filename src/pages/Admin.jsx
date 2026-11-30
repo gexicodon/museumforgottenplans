@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
-import { useApp } from '../components.jsx'
+import { EmptyState, ErrorState, LoadingState, useApp } from '../components.jsx'
 
 const labels = { user: 'Пользователь', moderator: 'Модератор', admin: 'Администратор' }
 export default function Admin() {
@@ -32,13 +32,13 @@ export default function Admin() {
       <label>Поиск по имени или почте<input value={query} maxLength={100} onChange={(e) => setQuery(e.target.value)} /></label>
       <button className="btn sm">Найти</button>
     </form>
-    {error && <p role="alert">{error} <button className="link" onClick={load}>Повторить</button></p>}
-    {!users && !error && <p>Загружаю…</p>}
+    {error && <ErrorState message={error} onRetry={load} />}
+    {!users && !error && <LoadingState text="Открываем список пользователей…" />}
     {users && <><div className="grid">{users.users.map((item) => <article className="card ghost" key={item.id}>
       <h3>{item.name}</h3><p>{item.email}</p><small>ID {item.id}</small>
       <label>Роль<select value={item.role} disabled={busy} onChange={(e) => changeRole(item, e.target.value)}>{Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
     </article>)}</div>
-      {!users.users.length && <p>Пользователи не найдены.</p>}
+      {!users.users.length && <EmptyState title="Пользователи не найдены">Измените запрос или сбросьте фильтр поиска.</EmptyState>}
       <div className="cta">{offset > 0 && <button className="btn alt sm" onClick={() => setOffset(Math.max(0, offset - 100))}>Назад</button>}{users.nextOffset !== null && <button className="btn alt sm" onClick={() => setOffset(users.nextOffset)}>Далее</button>}</div>
     </>}
     <h2 className="h" style={{ marginTop: '2rem' }}>Журнал изменений ролей</h2>

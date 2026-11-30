@@ -1,11 +1,11 @@
 import { useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { CATS } from '../api.js'
-import { CountUp, IdeaCard, useApp, useIdeas } from '../components.jsx'
+import { CountUp, ErrorState, IdeaCard, LoadingState, useApp, useIdeas } from '../components.jsx'
 
 export default function Home() {
   const { user } = useApp()
-  const [ideas, reload] = useIdeas()
+  const [ideas, reload, ideasError] = useIdeas()
   const h1 = useRef()
   const list = ideas || []
   const done = list.filter((i) => i.sequels.length)
@@ -22,6 +22,16 @@ export default function Home() {
 
   return (
     <>
+      {ideasError && (
+        <section className="block">
+          <ErrorState message={ideasError} onRetry={reload} />
+        </section>
+      )}
+      {!ideas && !ideasError && (
+        <section className="block" aria-label="Коллекция музея">
+          <LoadingState text="Собираем экспонаты…" />
+        </section>
+      )}
       <section className="hero" onMouseMove={light}>
         <div className="hero-decor" aria-hidden="true">
           <div className="beam" /><div className="beam b2" />
@@ -33,7 +43,7 @@ export default function Home() {
           <Link className="btn big" to={user ? '/submit' : '/register'}>Сдать свою идею</Link>
           <Link className="btn big alt" to="/exhibition">Смотреть экспозицию</Link>
         </div>
-        <p className="stats">На хранении <b><CountUp to={list.length} /></b> идей. <b><CountUp to={done.length} /></b> уже нашли продолжение.</p>
+        {ideas && <p className="stats">На хранении <b><CountUp to={list.length} /></b> идей. <b><CountUp to={done.length} /></b> уже нашли продолжение.</p>}
       </section>
 
       {ticker.length > 0 && (
@@ -47,7 +57,7 @@ export default function Home() {
         <div className="arches">
           {CATS.map((c) => (
             <Link key={c} className="arch reveal" to={'/exhibition?cat=' + encodeURIComponent(c)}>
-              <span className="room"><b>{list.filter((i) => i.cat === c).length}</b><small>идей внутри</small></span>
+              <span className="room"><b>{ideas ? list.filter((i) => i.cat === c).length : '—'}</b><small>идей внутри</small></span>
               <span className="door"><span>{c}</span></span>
             </Link>
           ))}
@@ -63,13 +73,13 @@ export default function Home() {
         </ol>
       </section>
 
-      {open.length > 0 && (
+      {ideas && open.length > 0 && (
         <section className="block">
           <h2 className="h">Ждут хозяина</h2>
           <div className="grid">{open.map((i) => <IdeaCard key={i.id} idea={i} reload={reload} />)}</div>
         </section>
       )}
-      {done.length > 0 && (
+      {ideas && done.length > 0 && (
         <section className="block">
           <h2 className="h">Нашли продолжение</h2>
           <div className="grid">{done.slice(0, 3).map((i) => <IdeaCard key={i.id} idea={i} reload={reload} />)}</div>

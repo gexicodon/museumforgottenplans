@@ -1,14 +1,29 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
-import { useApp } from '../components.jsx'
+import { EmptyState, ErrorState, LoadingState, useApp } from '../components.jsx'
 
 export function Halls() {
   const { user, toast } = useApp()
   const [halls, setHalls] = useState(null)
   const [ai, setAi] = useState(false)
   const [busy, setBusy] = useState(-1)
-  useEffect(() => { api.halls().then(setHalls).catch((e) => toast(e.message)); api.config().then((c) => setAi(c.ai)) }, [toast])
+  const [error, setError] = useState('')
+  const [configError, setConfigError] = useState('')
+  const load = () => {
+    setError('')
+    setHalls(null)
+    return api.halls()
+      .then((result) => { setHalls(result); return result })
+      .catch((e) => { setHalls(null); setError(e.message); return null })
+  }
+  const loadConfig = () => {
+    setConfigError('')
+    return api.config()
+      .then((c) => { setAi(c.ai); return c })
+      .catch((e) => { setConfigError(e.message); return null })
+  }
+  useEffect(() => { load(); loadConfig() }, [])
   const name = async (g, idx) => {
     setBusy(idx)
     try { const r = await api.nameHall(g.ids); setHalls((hs) => hs.map((x, i) => (i === idx ? { ...x, ai: r } : x))) } catch (e) { toast(e.message) }
@@ -18,7 +33,10 @@ export function Halls() {
     <div className="page narrow">
       <h1 className="h">Залы сходств</h1>
       <p className="lead sm">Музей группирует идеи, которые говорят об одном и том же.{ai ? ' Claude называет зал и предлагает, как слить идеи в один проект.' : ''}</p>
-      {!halls ? <p>Загружаю…</p> : !halls.length && <p>Пока слишком мало похожих идей.</p>}
+      {configError && <ErrorState title="Не удалось проверить возможности ИИ" message={configError} onRetry={loadConfig} />}
+      {error && <ErrorState message={error} onRetry={load} />}
+      {!halls && !error && <LoadingState text="Ищем сходства…" />}
+      {halls && !halls.length && <EmptyState title="Пока слишком мало похожих идей">Новые совпадения появятся по мере пополнения экспозиции.</EmptyState>}
       {halls?.map((g, idx) => (
         <section className="card ghost hall" key={g.ids.join('-')}>
           <h3>{g.ai?.title || `Зал ${idx + 1}`}</h3>
@@ -41,7 +59,7 @@ export function Mix() {
   const spin = async () => {
     if (!user) return nav('/login', { state: { from: '/mix' } })
     setBusy(true); setState(null)
-    try { const { a, b } = await api.pair(); setState({ a, b, res: await api.combine(a.id, b.id) }) } catch (e) { toast(e.message) }
+    try { const { a, b } = await api.pair(); setState({ a, b, res: await api.combine(a.id, b.id) }) } catch (e) { toast(e.message); setBusy(false); return }
     setBusy(false)
   }
   const save = async () => {

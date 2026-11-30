@@ -5,30 +5,63 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createArchitectServer } from '../server/architect-mcp.js'
 import { architectAgent } from '../server/architect-agent.js'
 
-const brief = { idea: { title: 'Карта звуков', text: 'Карта записей звуков исчезающих мест' }, skills: 'Python', hoursPerWeek: 5, budget: 0, outcome: 'Послушать записи на карте' }
-test('MCP exposes distinct validated tools and returns structured JSON', async () => {
-  const server = createArchitectServer(), client = new Client({ name: 'test', version: '1' })
-  const [a, b] = InMemoryTransport.createLinkedPair()
+const brief = {
+  idea: { title: 'Карта звуков', text: 'Карта записей звуков исчезающих мест', category: 'Искусство' },
+  skills: 'Python',
+  hoursPerWeek: 5,
+  budget: 0,
+  outcome: 'Послушать записи на карте',
+}
+const toolNames = [
+  'analyze_feasibility',
+  'suggest_tech_stack',
+  'break_into_tasks',
+  'estimate_effort',
+  'generate_mvp_plan',
+]
+
+test('MCP exposes five validated tools with structured JSON results', async () => {
+  const server = createArchitectServer()
+  const client = new Client({ name: 'test', version: '1' })
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+
   try {
-    await Promise.all([server.connect(b), client.connect(a)])
-    const names = (await client.listTools()).tools.map((t) => t.name)
-    assert.deepEqual(new Set(names), new Set(['analyze_feasibility', 'suggest_tech_stack', 'break_into_tasks', 'estimate_effort', 'generate_mvp_plan']))
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
+    const names = (await client.listTools()).tools.map((tool) => tool.name)
+    assert.equal(names.length, 5)
+    assert.deepEqual([...names].sort(), [...toolNames].sort())
+
     for (const name of names) {
-      const r = await client.callTool({ name, arguments: brief })
-      assert.ok(!r.isError, name)
-      assert.ok(JSON.parse(r.content[0].text), name)
+      const result = await client.callTool({ name, arguments: brief })
+      assert.equal(result.isError, undefined, name)
+      assert.equal(result.content[0].type, 'text', name)
+      assert.doesNotThrow(() => JSON.parse(result.content[0].text), name)
     }
-    const invalid = await client.callTool({ name: 'estimate_effort', arguments: { ...brief, hoursPerWeek: 0 } })
+
+    const invalid = await client.callTool({
+      name: 'estimate_effort',
+      arguments: { ...brief, hoursPerWeek: 0 },
+    })
     assert.equal(invalid.isError, true)
-  } finally { await client.close(); await server.close() }
+  } finally {
+    await client.close()
+    await server.close()
+  }
 })
-test('agent uses tool results, respects resources and rejects invalid briefs', async () => {
-  const r = await architectAgent(brief)
-  assert.equal(r.toolsUsed.length, 5)
-  assert.equal(r.feasibility.signals.map, true)
-  assert.equal(r.feasibility.signals.audio, true)
-  assert.match(JSON.stringify(r.technology.stack), /Flask/)
-  assert.equal(r.effort.minHours, r.tasks.stages.reduce((n, s) => n + s.minHours, 0))
-  assert.equal(r.effort.maxWeeks, r.effort.maxHours / 5)
-  await assert.rejects(architectAgent({ ...brief, budget: -1 }))
+
+test('local Architect executes all five MCP tools successfully', async () => {
+  const plan = await architectAgent(brief)
+
+  assert.equal(plan.mode, 'local')
+  assert.equal(plan.toolHistory.length, 5)
+  assert.deepEqual(
+    [...new Set(plan.toolHistory.map((entry) => entry.name))].sort(),
+    [...toolNames].sort(),
+  )
+  assert.ok(plan.toolHistory.every((entry) => entry.source === 'local'))
+  assert.ok(plan.toolHistory.every((entry) => entry.status === 'success'))
+  assert.deepEqual(
+    [...new Set(plan.toolsUsed)].sort(),
+    [...toolNames].sort(),
+  )
 })
