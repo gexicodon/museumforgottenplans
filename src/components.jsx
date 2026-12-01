@@ -89,12 +89,19 @@ export function IdeaCard({ idea, reload }) {
 
 export function useReveal() {
   useEffect(() => {
-    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target) } }), { threshold: 0.1 })
-    const scan = () => document.querySelectorAll('.reveal:not(.in):not([data-o])').forEach((el) => { el.dataset.o = 1; io.observe(el) })
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const io = !reducedMotion && 'IntersectionObserver' in window
+      ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target) } }), { threshold: 0.1 })
+      : null
+    const scan = () => document.querySelectorAll('.reveal:not(.in):not([data-o])').forEach((el) => {
+      el.dataset.o = 1
+      if (io) io.observe(el)
+      else el.classList.add('in')
+    })
     scan()
     const mo = new MutationObserver(scan)
     mo.observe(document.body, { childList: true, subtree: true })
-    return () => { io.disconnect(); mo.disconnect() }
+    return () => { io?.disconnect(); mo.disconnect() }
   }, [])
 }
 
@@ -102,10 +109,21 @@ export function CountUp({ to }) {
   const [n, setN] = useState(0)
   const raf = useRef()
   useEffect(() => {
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    if (motionPreference.matches) {
+      setN(to)
+      return
+    }
     const t0 = performance.now()
+    const finish = () => { cancelAnimationFrame(raf.current); setN(to) }
     const tick = (t) => { const k = Math.min(1, (t - t0) / 1200); setN(Math.round(to * (1 - (1 - k) ** 3))); if (k < 1) raf.current = requestAnimationFrame(tick) }
+    const onPreferenceChange = (e) => { if (e.matches) finish() }
+    motionPreference.addEventListener('change', onPreferenceChange)
     raf.current = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf.current)
+    return () => {
+      motionPreference.removeEventListener('change', onPreferenceChange)
+      cancelAnimationFrame(raf.current)
+    }
   }, [to])
   return n
 }
