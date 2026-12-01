@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { adminRouter } from './admin.js'
 import { loadSequelsByIdea, openDatabase } from './database.js'
+import { containsProfanity, MODERATION_MESSAGE } from './moderation.js'
 
 const { PORT = 3001, DB_PATH = 'data/museum-v3.db', ADMIN_USER_IDS = '' } = process.env
 const configuredAdminIds = ADMIN_USER_IDS.trim() ? ADMIN_USER_IDS.split(',').map((id) => id.trim()) : []
@@ -114,6 +115,7 @@ app.post('/api/ideas', writeLimit, h((req, res) => {
   if (!title) throw bad('Введите название')
   if (text.length < 20) throw bad('Опишите идею хотя бы в двух предложениях')
   if (!CATS.includes(cat)) throw bad('Неизвестный раздел')
+  if (containsProfanity(title) || containsProfanity(text)) throw bad(MODERATION_MESSAGE)
   const r = db.prepare('INSERT INTO ideas(title,text,cat,user_id,anon,at) VALUES(?,?,?,?,?,?)').run(title, text, cat, u.id, req.body.anon === false ? 0 : 1, Date.now())
   res.status(201).json({ id: r.lastInsertRowid })
 }))
@@ -138,6 +140,7 @@ app.post('/api/ideas/:id/sequels', writeLimit, h((req, res) => {
   const u = need(req), id = Number(req.params.id), text = clean(req.body.text, 1500)
   if (!db.prepare('SELECT 1 FROM ideas WHERE id=? AND hidden=0').get(id)) throw bad('Идея не найдена', 404)
   if (text.length < 10) throw bad('Расскажите, что вы сделали, хотя бы в одном предложении')
+  if (containsProfanity(text)) throw bad(MODERATION_MESSAGE)
   db.prepare('INSERT INTO sequels(idea_id,user_id,anon,text,at) VALUES(?,?,?,?,?)').run(id, u.id, req.body.anon ? 1 : 0, text, Date.now())
   res.status(201).json({ ok: true })
 }))
